@@ -5,7 +5,11 @@ import {
   STATUS_CONFIG,
 } from "../config";
 import type { EventType } from "../types";
-import { mapGithubToSlack, resolveReviewers } from "./user-mapping";
+import {
+  mapGithubToSlack,
+  resolveRequestedReviewerMentions,
+  resolveReviewers,
+} from "./user-mapping";
 import type { GitHubReview, GitHubComment } from "./normalize";
 
 type StatusKey = keyof typeof STATUS_CONFIG;
@@ -30,8 +34,10 @@ export function buildMainMessageText(params: {
   pullRequestTitle: string;
   pullRequestAuthor: string | undefined;
   requestedReviewers: string[];
+  requestedTeamSlugs?: string[];
   slackUserMap: Map<string, string>;
   githubToSlackMap: Record<string, string>;
+  githubToSlackGroupMap?: Record<string, string[]>;
 }): string {
   const {
     isDraft,
@@ -45,11 +51,20 @@ export function buildMainMessageText(params: {
     pullRequestTitle,
     pullRequestAuthor,
     requestedReviewers,
+    requestedTeamSlugs = [],
     slackUserMap,
     githubToSlackMap,
+    githubToSlackGroupMap = {},
   } = params;
 
   const mappedAuthor = mapGithubToSlack(pullRequestAuthor, slackUserMap, githubToSlackMap);
+  const mappedReviewers = resolveRequestedReviewerMentions(
+    requestedReviewers,
+    requestedTeamSlugs,
+    slackUserMap,
+    githubToSlackMap,
+    githubToSlackGroupMap,
+  );
 
   if (isDraft) {
     let mainMessageText = `${STATUS_CONFIG.draft.emoji} ${STATUS_CONFIG.draft.text} | <${repositoryUrl}|${repositoryName}> - <${pullRequestUrl}|${pullRequestTitle}> | ${mappedAuthor}`;
@@ -58,10 +73,7 @@ export function buildMainMessageText(params: {
       mainMessageText += `\n${statusEmoji} ${statusText} by ${mapGithubToSlack(review.user.login, slackUserMap, githubToSlackMap)}`;
     }
 
-    if (requestedReviewers.length > 0) {
-      const mappedReviewers = requestedReviewers.map((reviewer) =>
-        mapGithubToSlack(reviewer, slackUserMap, githubToSlackMap),
-      );
+    if (mappedReviewers.length > 0) {
       mainMessageText += `\n:eyes: Review requested ${mappedReviewers.join(", ")}`;
     }
 
@@ -76,11 +88,7 @@ export function buildMainMessageText(params: {
 
   let mainMessageText = `${firstLine} | <${repositoryUrl}|${repositoryName}> - <${pullRequestUrl}|${pullRequestTitle}> | ${mappedAuthor}`;
 
-  if (requestedReviewers.length > 0) {
-    const mappedReviewers = requestedReviewers.map((reviewer) =>
-      mapGithubToSlack(reviewer, slackUserMap, githubToSlackMap),
-    );
-
+  if (mappedReviewers.length > 0) {
     mainMessageText += `\n:eyes: Review requested ${mappedReviewers.join(", ")}`;
   }
 

@@ -13,6 +13,11 @@ interface GitHubReviewer {
   login: string;
 }
 
+interface GitHubTeam {
+  slug?: string;
+  html_url?: string;
+}
+
 interface GitHubPullRequestLike {
   number?: number;
   title?: string;
@@ -22,6 +27,7 @@ interface GitHubPullRequestLike {
   merged?: boolean;
   user?: GitHubUser;
   requested_reviewers?: GitHubReviewer[];
+  requested_teams?: GitHubTeam[];
 }
 
 interface GitHubIssue extends GitHubPullRequestLike {
@@ -126,6 +132,14 @@ function getEventType(
     default:
       return "other";
   }
+}
+
+function getQualifiedTeamSlugs(teams: GitHubTeam[] | undefined, repositoryOwner: string): string[] {
+  return (teams ?? []).flatMap((team) => {
+    if (!team.slug) return [];
+    const org = team.html_url?.match(/\/orgs\/([^/]+)\/teams\//)?.[1] || repositoryOwner;
+    return [org ? `${org}/${team.slug}` : team.slug];
+  });
 }
 
 function resolveActorIdentity(params: {
@@ -241,6 +255,10 @@ export function normalizePayload(
       : STATUS_CONFIG.opened;
   const requestedReviewers =
     pullRequest?.requested_reviewers?.map((reviewer) => reviewer.login) ?? [];
+  const requestedTeamSlugs = getQualifiedTeamSlugs(
+    pullRequest?.requested_teams,
+    slashIndex !== -1 ? repositoryFullName.slice(0, slashIndex) : "",
+  );
   const eventType = getEventType(event, action, review);
 
   const pullRequestAuthorAvatarUrl = pullRequestData?.user?.avatar_url ?? "";
@@ -273,8 +291,10 @@ export function normalizePayload(
     pullRequestTitle,
     pullRequestAuthor,
     requestedReviewers,
+    requestedTeamSlugs,
     slackUserMap,
     githubToSlackMap: config.githubToSlackMap,
+    githubToSlackGroupMap: config.githubToSlackGroupMap,
   });
 
   const threadReply = buildThreadReply({
