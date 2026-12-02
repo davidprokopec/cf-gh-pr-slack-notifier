@@ -41,6 +41,32 @@ export function mapGithubToSlack(
   return `@${githubUsername}`;
 }
 
+export function resolveRequestedReviewerMentions(
+  reviewers: string[],
+  teams: string[],
+  slackUserMap: Map<string, string>,
+  githubToSlackMap: Record<string, string>,
+  githubToSlackGroupMap: Record<string, string[]>,
+): string[] {
+  const mentions = reviewers.map((reviewer) =>
+    mapGithubToSlack(reviewer, slackUserMap, githubToSlackMap),
+  );
+
+  for (const team of teams) {
+    const slackMembers = githubToSlackGroupMap[team];
+    if (!Array.isArray(slackMembers) || slackMembers.length === 0) {
+      mentions.push(`@${team}`);
+      continue;
+    }
+
+    for (const member of slackMembers) {
+      mentions.push(`<@${slackUserMap.get(member) ?? member}>`);
+    }
+  }
+
+  return [...new Set(mentions)];
+}
+
 export function resolveReviewers(
   reviewers: string[],
   githubToSlackMap: Record<string, string>,

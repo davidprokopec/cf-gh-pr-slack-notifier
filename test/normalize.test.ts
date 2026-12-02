@@ -476,4 +476,114 @@ describe("normalizePayload", () => {
     expect(payload.mainMessageText).toContain(":eyes: Review requested <@U_TOMAS>, <@U_ALES>");
     expect(payload.mainMessageText).toMatch(/^:white_circle: DRAFT \|/);
   });
+
+  describe("team review requests", () => {
+    const teamConfig: RuntimeConfig = {
+      ...testConfig,
+      githubToSlackGroupMap: {
+        "smartsupp/backend": ["Bob Builder", "Charlie Coder"],
+        "smartsupp/frontend": ["U_FRONTEND"],
+        "smartsupp/empty": [],
+      },
+    };
+
+    const team = (slug: string, org = "smartsupp") => ({
+      slug,
+      html_url: `https://github.com/orgs/${org}/teams/${slug}`,
+    });
+
+    function normalizeWithReviewers(
+      action: string,
+      requestedReviewers: { login: string }[],
+      requestedTeams: { slug?: string; html_url?: string }[],
+      draft = false,
+    ): NormalizedPayloadSuccess {
+      return expectSuccess(
+        normalizePayload(
+          "pull_request",
+          createPullRequestBody({
+            action,
+            pull_request: {
+              ...createPullRequestBody().pull_request,
+              draft,
+              requested_reviewers: requestedReviewers,
+              requested_teams: requestedTeams,
+            },
+          }),
+          slackUserMap,
+          teamConfig,
+        ),
+      );
+    }
+
+    test("mixed individual and team reviewers deduplicate shared mentions", () => {
+      const payload = normalizeWithReviewers(
+        "review_requested",
+        [{ login: "bob-dev" }],
+        [team("backend"), team("frontend")],
+      );
+
+      expect(payload.mainMessageText).toEndWith(
+        "\n:eyes: Review requested <@U_TOMAS>, <@U_ALES>, <@U_FRONTEND>",
+      );
+      expect(payload.requestedReviewers).toEqual(["bob-dev"]);
+    });
+
+    test("team-only request expands mapped team", () => {
+      const payload = normalizeWithReviewers("review_requested", [], [team("backend")]);
+
+      expect(payload.eventType).toBe("review_requested");
+      expect(payload.mainMessageText).toEndWith("\n:eyes: Review requested <@U_TOMAS>, <@U_ALES>");
+    });
+
+    test("unknown and empty teams fall back to @org/slug", () => {
+      const payload = normalizeWithReviewers(
+        "review_requested",
+        [],
+        [team("unknown"), team("empty")],
+      );
+
+      expect(payload.mainMessageText).toEndWith(
+        "\n:eyes: Review requested @smartsupp/unknown, @smartsupp/empty",
+      );
+    });
+
+    test("team without html_url uses repository owner as org", () => {
+      const payload = normalizeWithReviewers("review_requested", [], [{ slug: "backend" }]);
+
+      expect(payload.mainMessageText).toEndWith("\n:eyes: Review requested <@U_TOMAS>, <@U_ALES>");
+    });
+
+    test("draft PR shows team reviewers under DRAFT header", () => {
+      const payload = normalizeWithReviewers(
+        "review_requested",
+        [{ login: "alice-dev" }],
+        [team("frontend")],
+        true,
+      );
+
+      expect(payload.isDraft).toBe(true);
+      expect(payload.mainMessageText).toBe(
+        ":white_circle: DRAFT | <https://github.com/smartsupp/github-slack-notifier|github-slack-notifier> - <https://github.com/smartsupp/github-slack-notifier/pull/42|feat: improve webhook pipeline> | <@U_DAVID>\n:eyes: Review requested <@U_DAVID>, <@U_FRONTEND>",
+      );
+    });
+
+    test("review_request_removed reflects remaining requested teams", () => {
+      const payload = normalizeWithReviewers(
+        "review_request_removed",
+        [],
+        [team("frontend")],
+      );
+
+      expect(payload.status).toBe("opened");
+      expect(payload.mainMessageText).toEndWith("\n:eyes: Review requested <@U_FRONTEND>");
+      expect(payload.mainMessageText).not.toContain("U_TOMAS");
+    });
+
+    test("review_request_removed of the last team drops the reviewer line", () => {
+      const payload = normalizeWithReviewers("review_request_removed", [], []);
+
+      expect(payload.mainMessageText).not.toContain(":eyes: Review requested");
+    });
+  });
 });

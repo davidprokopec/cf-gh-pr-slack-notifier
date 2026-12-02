@@ -19,7 +19,7 @@ Posts a single Slack message per PR and keeps it updated as the PR progresses th
 | GitHub event | What happens |
 |---|---|
 | PR opened / reopened / ready for review | Posts new message (or updates existing) |
-| Review requested | Updates main message with reviewer list |
+| Review requested or removed | Updates the main message with the current individual and team reviewers |
 | Review submitted (approved / changes requested) | Updates status + thread reply with review body |
 | Review comment | Thread reply with comment body |
 | Issue comment on PR | Thread reply with comment body |
@@ -164,6 +164,8 @@ export const GITHUB_TO_SLACK_GROUP_MAP: Record<string, string[]> = {
 };
 ```
 
+Use `org/team-slug` as the key and Slack display names, usernames, or user IDs as the values. When a team is requested for review, the reviewer line shows those Slack mentions alongside any individually requested reviewers. An unmapped team appears as `@org/team-slug`. If the worker already has stored configuration, update the mapping with `PATCH /config` below.
+
 ### 4. Set SST secrets
 
 ```bash
@@ -228,7 +230,7 @@ bun run typecheck
 
 ## Runtime configuration API
 
-The worker exposes a configuration API that lets you update user mappings and the Slack channel without redeploying. All endpoints require the `x-api-key` header set to your `CONFIG_API_KEY`.
+The worker exposes a configuration API that lets you update user and team mappings and the Slack channel without redeploying. All endpoints require the `x-api-key` header set to your `CONFIG_API_KEY`.
 
 ### Get current config
 
@@ -257,7 +259,8 @@ curl -X PATCH \
   -H "x-api-key: your-api-key" \
   -H "Content-Type: application/json" \
   -d '{
-    "githubToSlackMap": { "new-user": "New Person" }
+    "githubToSlackMap": { "new-user": "New Person" },
+    "githubToSlackGroupMap": { "my-org/frontend-team": ["Alice Developer", "Bob Builder"] }
   }' \
   https://your-worker-url/config
 ```
